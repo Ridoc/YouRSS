@@ -4,12 +4,15 @@
 <section class="yourss-account" aria-labelledby="yourss-page-title">
   <header class="yourss-account-head">
     <div>
-      <p class="yourss-eyebrow"><a href="/account">Your account</a></p>
+      <p class="yourss-eyebrow"><a href="/account" aria-label="Back to your account">Your account</a></p>
       <h1 id="yourss-page-title">{{ page.name }}</h1>
       <p class="yourss-muted">{{ total }} of {{ max_subscriptions }} followed &middot; {{ channels|length }} channels &middot; {{ playlists|length }} playlists</p>
       <p class="yourss-muted">Channels and playlists this page follows through YouTube RSS; not your YouTube subscriptions.</p>
     </div>
-    <a class="yourss-btn" href="/u/{{ account.username }}/{{ page.name|urlencode }}">Open page</a>
+    <div class="yourss-account-actions">
+      <a class="yourss-btn" href="/u/{{ account.username }}/{{ page.name|urlencode }}">View videos</a>
+      <a class="yourss-btn" href="/u/{{ account.username }}">All folders</a>
+    </div>
   </header>
 
   <div class="yourss-notice" role="status" aria-live="polite">{% if notice %}{{ notice }}{% endif %}</div>

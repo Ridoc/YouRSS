@@ -1,10 +1,11 @@
 {% from "partials/macros.jinja-html" import avatar, state_marker %}
 <aside id="yourss-sidebar" class="yourss-sidebar" aria-label="Navigation">
   <div class="yourss-sidebar-head">
-    <a class="yourss-brand" href="{{ home_path|default(request.url.path) }}" title="Reload this page"><img src="{{ static_url('icons/icon-192.png') }}" width="28" height="28" alt="" /><span>You<em>RSS</em>+</span></a>
+    <a class="yourss-brand" href="{{ home_path|default('/') }}" title="YouRSS home"><img src="{{ static_url('icons/icon-192.png') }}" width="28" height="28" alt="" /><span>You<em>RSS</em>+</span></a>
     <button type="button" class="yourss-icon-btn yourss-rail-toggle" data-action="rail" title="Collapse / expand sidebar"><svg><use href="#i-chevron" /></svg></button>
   </div>
 
+  {% if videos is defined or folders is defined %}
   <label class="yourss-search" title="Filter the videos on this page (shortcut: /)">
     <svg><use href="#i-search" /></svg>
     <input id="yourss-search" type="search" placeholder="Filter videos" autocomplete="off" />
@@ -15,6 +16,7 @@
     <button type="button" data-action="set-flag" data-flag="hide-watched" data-value="0" title="Show every video (h)">All</button>
     <button type="button" data-action="set-flag" data-flag="hide-watched" data-value="1" title="Only show the videos not watched yet (h)">New</button>
   </div>
+  {% endif %}
 
   <nav class="yourss-nav">
     {% if folders is defined %}
@@ -75,7 +77,7 @@
     </button>
     {% endif %}
     {% if user %}
-    <a class="yourss-nav-item yourss-account-link" href="/account" title="Your account">
+    <a class="yourss-nav-item yourss-account-link{% if request.url.path == '/account' %} active{% endif %}" href="/account" title="Your account"{% if request.url.path == '/account' %} aria-current="page"{% endif %}>
       <svg><use href="#i-user" /></svg><span class="yourss-label">Account</span>
     </a>
     {% endif %}

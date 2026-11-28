@@ -540,9 +540,11 @@ const actions = {
   },
   dismiss: (el) => el.parentElement.remove(),
   "clear-search": () => {
-    $("#yourss-search").value = ""
+    const search = $("#yourss-search")
+    if (!search) return
+    search.value = ""
     applySearch()
-    $("#yourss-search").focus()
+    search.focus()
   },
   "add-channel": openAddDialog,
   // The demo page is welcomed like a first page built from the home page; the link then navigates

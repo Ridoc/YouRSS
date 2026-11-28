@@ -763,6 +763,10 @@ async def test_signed_in_account_entry_points_and_owner_manage(
     assert manage["href"] == f"/account/pages/{quote(page)}"
     assert manage["aria-label"] == f"Manage subscriptions of {page}"
 
+    # Both brands always lead home, not back to the current page.
+    assert soup.select_one(".yourss-topbar a.yourss-brand")["href"] == "/"
+    assert soup.select_one(".yourss-sidebar a.yourss-brand")["href"] == "/"
+
     # The htmx folder fragment carries the same managed row in its out-of-band list.
     fragment = await client.get(address, headers=HTMX)
     assert fragment.status_code == 200
@@ -782,10 +786,22 @@ async def test_signed_in_account_entry_points_and_owner_manage(
         assert other_fragment.status_code == 200
         assert BeautifulSoup(other_fragment.text, "html.parser").select_one("a.yourss-manage-link") is None
 
-    # The account page itself has no topbar self-link.
+    # The manager header offers a direct way to the page videos and the folder tree.
+    editor = await client.get(f"/account/pages/{quote(page)}")
+    assert editor.status_code == 200
+    esoup = BeautifulSoup(editor.text, "html.parser")
+    assert any(link.get_text(" ", strip=True) == "View videos" for link in esoup.select("a"))
+    assert any(link.get_text(" ", strip=True) == "All folders" for link in esoup.select("a"))
+
+    # The account page itself has no topbar self-link, and its brand leads home.
     account = await client.get("/account")
     assert account.status_code == 200
-    assert BeautifulSoup(account.text, "html.parser").select_one(".yourss-topbar a.yourss-account-btn") is None
+    asoup = BeautifulSoup(account.text, "html.parser")
+    assert asoup.select_one(".yourss-topbar a.yourss-account-btn") is None
+    assert asoup.select_one(".yourss-topbar a.yourss-brand")["href"] == "/"
+    assert asoup.select_one(".yourss-sidebar a.yourss-brand")["href"] == "/"
+    assert asoup.select_one(".yourss-sidebar a.yourss-account-link")["aria-current"] == "page"
+    assert any(link.get_text(" ", strip=True) == "All folders" for link in asoup.select("a"))
 
 
 async def test_signed_out_pages_have_no_account_entry_points(client: AsyncClient) -> None:

@@ -345,6 +345,9 @@ async def test_editor_groups_named_failures_and_unresolved(
     assert unresolved.select("button[aria-label^='Move']") == []
     assert soup.select_one(".yourss-follow-card form.yourss-follow-form") is not None
     assert soup.select_one(".yourss-follow-card form.yourss-add-form") is None
+    assert soup.select_one(".yourss-eyebrow a")["aria-label"] == "Back to your account"
+    assert soup.select_one("#yourss-search") is None
+    assert soup.select_one(".yourss-topbar .yourss-filter") is None
     assert soup.select(".yourss-card h2")[-1].get_text(" ", strip=True) == "Page settings"
     open_link = soup.select_one(".yourss-account-head a.yourss-btn")
     assert open_link is not None

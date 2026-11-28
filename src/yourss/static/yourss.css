@@ -789,8 +789,11 @@ html[data-slide]::view-transition-new(root) { animation: yourss-slide-in .2s eas
 /* Account, editor and admin: plain panels, readable forms, tables that scroll on phones */
 .yourss-account { max-width: 980px; margin: 0 auto; padding: 1rem; display: flex; flex-direction: column; gap: 1rem; }
 .yourss-account-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.yourss-account-actions { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
 .yourss-account-head h1 { margin: .1rem 0; font-size: 1.45rem; }
 .yourss-eyebrow { margin: 0; color: var(--fg-muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; }
+.yourss-eyebrow a { color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 3px; }
+.yourss-eyebrow a:hover { text-decoration-thickness: 2px; }
 .yourss-muted { color: var(--fg-muted); font-size: .85rem; }
 .yourss-account .yourss-card { display: block; padding: 1rem; gap: .7rem; }
 .yourss-account .yourss-card h2 { margin: 0 0 .6rem; font-size: 1rem; }
@@ -823,7 +826,7 @@ html[data-slide]::view-transition-new(root) { animation: yourss-slide-in .2s eas
 .yourss-add-error { color: var(--amber); font-size: .85rem; margin: .1rem 0; }
 .yourss-add-hint { margin: -.15rem 0 .2rem; }
 @media (pointer: coarse) {
-  .yourss-sub-actions .yourss-btn, .yourss-follow-card .yourss-btn { min-height: 44px; }
+  .yourss-sub-actions .yourss-btn, .yourss-follow-card .yourss-btn, .yourss-account-head .yourss-btn { min-height: 44px; }
   .yourss-sub-actions .yourss-icon-btn { width: 44px; height: 44px; }
 }
 @media (max-width: 559px) {
