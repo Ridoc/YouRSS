@@ -219,9 +219,9 @@ body.rail .yourss-caret { display: none; }
 .yourss-add-submit { height: 40px; border-radius: 10px; border-color: var(--accent); background: var(--accent-soft); color: var(--fg); font-weight: 600; }
 .yourss-add-form.is-busy { opacity: .6; pointer-events: none; }
 /* The manager form is a vertical stack: label, field, hint, error, action. */
-.yourss-follow-card .yourss-add-form { display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; }
-.yourss-follow-card .yourss-add-form input { width: 100%; }
-.yourss-follow-card .yourss-add-form .yourss-btn { align-self: flex-start; }
+.yourss-follow-form { display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; }
+.yourss-follow-form input { width: 100%; }
+.yourss-follow-form .yourss-btn { align-self: flex-start; }
 .yourss-add-error { grid-column: 1 / -1; margin: 0; font-size: .85rem; color: var(--accent); }
 .yourss-add-examples { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .3rem .75rem; align-items: start; margin: .25rem 0 0; font-size: .8rem; line-height: 1.5; color: var(--fg-muted); }
 .yourss-add-examples dd { margin: 0; min-width: 0; }

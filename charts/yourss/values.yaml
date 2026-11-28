@@ -6,7 +6,7 @@ yourss:
   image:
     repository: ghcr.io/ridoc/yourss
     # Immutable delivery tag for the 2026-11-28 subscription-manager rollout.
-    tag: "2026.11.28.1"
+    tag: "2026.11.28.2"
     pullPolicy: IfNotPresent
   timezone: Europe/Paris
   logLevel: INFO

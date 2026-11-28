@@ -16,7 +16,7 @@
 
   <section class="yourss-card yourss-follow-card" aria-labelledby="yourss-follow-title">
     <h2 id="yourss-follow-title">Follow a channel or playlist</h2>
-    <form method="post" action="/account/pages/{{ page.name|urlencode }}/subscriptions" class="yourss-add-form">
+    <form method="post" action="/account/pages/{{ page.name|urlencode }}/subscriptions" class="yourss-follow-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
       {% if cap_reached %}
       <p id="yourss-cap-warning" class="yourss-notice is-warning">This page already follows the maximum of {{ max_subscriptions }} channels and playlists. Remove one to follow another.</p>
