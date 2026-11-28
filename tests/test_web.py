@@ -764,8 +764,11 @@ async def test_signed_in_account_entry_points_and_owner_manage(
     assert manage["aria-label"] == f"Manage subscriptions of {page}"
 
     # Both brands always lead home, not back to the current page.
-    assert soup.select_one(".yourss-topbar a.yourss-brand")["href"] == "/"
-    assert soup.select_one(".yourss-sidebar a.yourss-brand")["href"] == "/"
+    top_brand = soup.select_one(".yourss-topbar a.yourss-brand")
+    side_brand = soup.select_one(".yourss-sidebar a.yourss-brand")
+    assert top_brand is not None and side_brand is not None
+    assert top_brand["href"] == "/"
+    assert side_brand["href"] == "/"
 
     # The htmx folder fragment carries the same managed row in its out-of-band list.
     fragment = await client.get(address, headers=HTMX)
@@ -798,9 +801,13 @@ async def test_signed_in_account_entry_points_and_owner_manage(
     assert account.status_code == 200
     asoup = BeautifulSoup(account.text, "html.parser")
     assert asoup.select_one(".yourss-topbar a.yourss-account-btn") is None
-    assert asoup.select_one(".yourss-topbar a.yourss-brand")["href"] == "/"
-    assert asoup.select_one(".yourss-sidebar a.yourss-brand")["href"] == "/"
-    assert asoup.select_one(".yourss-sidebar a.yourss-account-link")["aria-current"] == "page"
+    top_brand = asoup.select_one(".yourss-topbar a.yourss-brand")
+    side_brand = asoup.select_one(".yourss-sidebar a.yourss-brand")
+    side_account = asoup.select_one(".yourss-sidebar a.yourss-account-link")
+    assert top_brand is not None and side_brand is not None and side_account is not None
+    assert top_brand["href"] == "/"
+    assert side_brand["href"] == "/"
+    assert side_account["aria-current"] == "page"
     assert any(link.get_text(" ", strip=True) == "All folders" for link in asoup.select("a"))
 
 
