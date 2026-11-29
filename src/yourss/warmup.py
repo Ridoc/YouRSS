@@ -11,7 +11,7 @@ from .db import Database
 from .security import read_config
 from .settings import current_config
 from .subscriptions import list_warmup_pages
-from .youtube import YoutubeApi
+from .youtube import YoutubeApi, canonical_subscription
 
 
 async def _warm_users_file() -> None:
@@ -26,7 +26,7 @@ async def _warm_users_file() -> None:
     stale = failed = 0
     pages = [page for page in config.pages if page.warmup]
     for page in pages:
-        names = [name for name in page.channels if name not in done]
+        names = [canonical_subscription(None, name) for name in page.channels if name not in done]
         done.update(names)
         statuses = await async_fetch(names, api=api, refresh=True)
         # Stale: Youtube failed and the fallback cache served an old copy (the feed may be dead)
@@ -100,7 +100,9 @@ async def _warm_db(db: Database) -> None:
     api = YoutubeApi()
     pages: dict[tuple[str, str], list[str]] = {}
     for row in rows:
-        pages.setdefault((str(row["username"]), str(row["name"])), []).append(str(row["ref"]))
+        pages.setdefault((str(row["username"]), str(row["name"])), []).append(
+            canonical_subscription(row["canonical_id"], str(row["ref"]))
+        )
     done: set[str] = set()
     stale = failed = 0
     channels: set[str] = set()
