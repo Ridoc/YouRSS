@@ -63,6 +63,14 @@ def parse_playlist_reference(text: str) -> str | None:
     return text if is_playlist_id(text) else None
 
 
+def canonical_subscription(canonical_id: str | None, ref: str) -> str:
+    """The id to ask Youtube for; legacy rows may hold the pasted URL in canonical_id."""
+    canonical = (canonical_id or "").strip()
+    if is_channel_id(canonical) or is_playlist_id(canonical) or is_user(canonical):
+        return canonical
+    return parse_playlist_reference(ref) or parse_channel_reference(ref) or canonical or ref
+
+
 def parse_video_reference(text: str) -> str | None:
     """The id of the video named by an address typed by a visitor, ``None`` when it is not one."""
     match = _VIDEO_URL.match(text.strip())

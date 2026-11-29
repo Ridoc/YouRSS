@@ -21,6 +21,7 @@ from starlette.status import HTTP_429_TOO_MANY_REQUESTS
 from .db import Database
 from .ratelimit import login_ip_limiter
 from .schema import Password, PasswordMethod, UsersConfig
+from .youtube import canonical_subscription
 
 security = HTTPBasic(auto_error=False)
 argon2hasher = PasswordHasher()
@@ -166,8 +167,10 @@ def _password_from_row(row: aiosqlite.Row) -> Password | None:
 
 
 async def _channels_for_page(db: Database, page_id: int) -> list[str]:
-    rows = await db.fetchall("SELECT ref FROM subscriptions WHERE page_id = ? ORDER BY position, id", (page_id,))
-    return [str(row["ref"]) for row in rows]
+    rows = await db.fetchall(
+        "SELECT ref, canonical_id FROM subscriptions WHERE page_id = ? ORDER BY position, id", (page_id,)
+    )
+    return [canonical_subscription(row["canonical_id"], str(row["ref"])) for row in rows]
 
 
 async def _load_user(request: Request, username: str) -> DbUser | None:

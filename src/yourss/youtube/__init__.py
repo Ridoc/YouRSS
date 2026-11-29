@@ -11,6 +11,7 @@ from .scraping import Continuation as Continuation
 from .scraping import PlaylistCardPage as PlaylistCardPage
 from .scraping import ScrapingError as ScrapingError
 from .scraping import VideoPage as VideoPage
+from .utils import canonical_subscription as canonical_subscription
 from .utils import is_channel_id as is_channel_id
 from .utils import is_playlist_id as is_playlist_id
 from .utils import is_user as is_user

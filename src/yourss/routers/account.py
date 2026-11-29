@@ -31,7 +31,7 @@ from ..subscriptions import (
     set_publish,
     set_warmup,
 )
-from ..youtube import YoutubeApi, is_channel_id, is_playlist_id, is_user
+from ..youtube import YoutubeApi, canonical_subscription
 from .jinja import template_page
 
 router = APIRouter()
@@ -270,15 +270,7 @@ async def create_page_route(
 
 def _subscription_target(subscription: Any) -> str:  # aiosqlite.Row is not a Mapping for mypy
     """The canonical id to ask Youtube for; repair legacy rows that stored the pasted URL."""
-    canonical = str(subscription["canonical_id"] or "").strip()
-    if is_channel_id(canonical) or is_playlist_id(canonical) or is_user(canonical):
-        return canonical
-    parsed = _parse_youtube_ref(str(subscription["ref"]))
-    if parsed is not None:
-        value = parsed[1]
-        if is_channel_id(value) or is_playlist_id(value) or is_user(value):
-            return value
-    return canonical or str(subscription["ref"])
+    return canonical_subscription(str(subscription["canonical_id"] or ""), str(subscription["ref"]))
 
 
 @router.get("/account/pages/{name}", response_class=HTMLResponse)

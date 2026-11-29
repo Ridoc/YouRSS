@@ -1,7 +1,12 @@
 from pytest import mark
 
 from yourss.routers.utils import split_subscriptions
-from yourss.youtube import parse_channel_reference, parse_playlist_reference, parse_video_reference
+from yourss.youtube import (
+    canonical_subscription,
+    parse_channel_reference,
+    parse_playlist_reference,
+    parse_video_reference,
+)
 
 CHANNEL_ID = "UCVooVnzQxPSTXTMzSi1s6uw"
 
@@ -63,6 +68,13 @@ PLAYLIST_ID = "PLw-vK1_d04zZCal3yMX_T23h5nDJ2toTk"
 )
 def test_parse_playlist_reference(text: str, expected: str | None) -> None:
     assert parse_playlist_reference(text) == expected
+
+
+def test_canonical_subscription_repairs_legacy_share_url() -> None:
+    url = f"https://youtube.com/playlist?list={PLAYLIST_ID}&si=share"
+    assert canonical_subscription(url, url) == PLAYLIST_ID
+    assert canonical_subscription(None, url) == PLAYLIST_ID
+    assert canonical_subscription(PLAYLIST_ID, url) == PLAYLIST_ID
 
 
 def test_split_subscriptions() -> None:
