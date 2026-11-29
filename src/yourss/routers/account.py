@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping
 from typing import Annotated
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
@@ -31,7 +32,7 @@ from ..subscriptions import (
     set_publish,
     set_warmup,
 )
-from ..youtube import YoutubeApi
+from ..youtube import YoutubeApi, is_channel_id, is_playlist_id, is_user
 from .jinja import template_page
 
 router = APIRouter()
@@ -268,6 +269,19 @@ async def create_page_route(
     return _redirect(f"/account/pages/{page['name']}")
 
 
+def _subscription_target(subscription: Mapping[str, object]) -> str:
+    """The canonical id to ask Youtube for; repair legacy rows that stored the pasted URL."""
+    canonical = str(subscription["canonical_id"] or "").strip()
+    if is_channel_id(canonical) or is_playlist_id(canonical) or is_user(canonical):
+        return canonical
+    parsed = _parse_youtube_ref(str(subscription["ref"]))
+    if parsed is not None:
+        value = parsed[1]
+        if is_channel_id(value) or is_playlist_id(value) or is_user(value):
+            return value
+    return canonical or str(subscription["ref"])
+
+
 @router.get("/account/pages/{name}", response_class=HTMLResponse)
 async def page_editor(
     request: Request,
@@ -279,12 +293,13 @@ async def page_editor(
     if page is None:
         raise HTTPException(HTTP_404_NOT_FOUND, "Page not found")
     subscriptions = await list_subscriptions(db, int(page["id"]))
-    names = [str(subscription["canonical_id"] or subscription["ref"]) for subscription in subscriptions]
+    names = [_subscription_target(subscription) for subscription in subscriptions]
     statuses = await async_fetch(names, api=YoutubeApi())
     rows = [
         {
             "id": int(subscription["id"]),
             "ref": str(subscription["ref"]),
+            "canonical": target,
             "kind": str(subscription["kind"]),
             "label": status.label,
             "channel": status.channel,
@@ -294,7 +309,7 @@ async def page_editor(
             "failed": status.failed,
             "age": status.age,
         }
-        for subscription, status in zip(subscriptions, statuses, strict=True)
+        for subscription, status, target in zip(subscriptions, statuses, names, strict=True)
     ]
     # WHY: a failed feed can still have a known name; only label-None rows are truly unresolved.
     channels = [row for row in rows if row["kind"] == "channel" and row["label"] is not None]

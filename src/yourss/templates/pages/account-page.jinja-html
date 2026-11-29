@@ -46,7 +46,7 @@
         {{ avatar(row.channel, 28) }}
         <span class="yourss-sub-identity">
           <span class="yourss-sub-name">{{ row.label }}</span>
-          <span class="yourss-sub-ref">{{ row.ref }}</span>
+          <span class="yourss-sub-ref">{{ row.canonical }}</span>
         </span>
         {{ state_marker(row) }}
         <div class="yourss-sub-actions">
@@ -84,7 +84,7 @@
         <span class="yourss-sub-icon" aria-hidden="true"><svg><use href="#i-list" /></svg></span>
         <span class="yourss-sub-identity">
           <span class="yourss-sub-name">{{ row.label }}</span>
-          <span class="yourss-sub-ref">{{ row.ref }}</span>
+          <span class="yourss-sub-ref">{{ row.canonical }}</span>
         </span>
         {{ state_marker(row) }}
         <div class="yourss-sub-actions">

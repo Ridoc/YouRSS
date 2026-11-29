@@ -13,6 +13,7 @@ from pytest import MonkeyPatch
 
 from yourss import accounts
 from yourss.async_utils import Kind, State, SubscriptionStatus
+from yourss.routers.account import _subscription_target
 from yourss.settings import current_config
 from yourss.youtube import ChannelDescription, Feed
 
@@ -242,6 +243,13 @@ async def test_move_subscription_route_and_focus(
     assert foreign.status_code == 404
 
 
+def test_subscription_target_repairs_legacy_playlist_url() -> None:
+    playlist_id = "PLw-vK1_d04zZCal3yMX_T23h5nDJ2toTk"
+    url = f"https://youtube.com/playlist?list={playlist_id}&si=share"
+    assert _subscription_target({"canonical_id": url, "ref": url}) == playlist_id
+    assert _subscription_target({"canonical_id": playlist_id, "ref": url}) == playlist_id
+
+
 async def test_editor_groups_named_failures_and_unresolved(
     client: AsyncClient, db: "Database", seed_user: SeedUser, secret_key: str, monkeypatch: MonkeyPatch
 ) -> None:
@@ -328,6 +336,8 @@ async def test_editor_groups_named_failures_and_unresolved(
     assert "Named Failed" in channels.get_text()
     assert channels.select_one(".yourss-state.is-failed") is not None
     assert feed.title in playlists.get_text()
+    playlist_ref = playlists.select_one(".yourss-sub-ref")
+    assert playlist_ref is not None and playlist_ref.get_text(strip=True) == resolved_playlist
     unresolved_refs = []
     for row in unresolved.select("li.yourss-sub-row"):
         ref_tag = row.select_one(".yourss-sub-ref")
