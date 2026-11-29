@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Mapping
-from typing import Annotated
+from typing import Annotated, Any
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -269,7 +268,7 @@ async def create_page_route(
     return _redirect(f"/account/pages/{page['name']}")
 
 
-def _subscription_target(subscription: Mapping[str, object]) -> str:
+def _subscription_target(subscription: Any) -> str:  # aiosqlite.Row is not a Mapping for mypy
     """The canonical id to ask Youtube for; repair legacy rows that stored the pasted URL."""
     canonical = str(subscription["canonical_id"] or "").strip()
     if is_channel_id(canonical) or is_playlist_id(canonical) or is_user(canonical):
