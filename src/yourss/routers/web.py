@@ -217,8 +217,8 @@ async def user_folder(
             request,
             "pages/error.jinja-html",
             status_code=HTTP_404_NOT_FOUND,
-            title="This folder does not exist",
-            message=f"The user /u/{user.name} has no such folder.",
+            title="This page does not exist",
+            message=f"The user /u/{user.name} has no such page.",
             home_link=True,
         )
     statuses = await async_fetch(folder.channels, api=YoutubeApi())

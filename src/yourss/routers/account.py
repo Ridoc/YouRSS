@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
 import sqlite3
-from typing import Annotated, Any
+from time import time
+from typing import Annotated, Any, cast
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from httpx import HTTPError, HTTPStatusError, TimeoutException
-from starlette.status import HTTP_303_SEE_OTHER, HTTP_404_NOT_FOUND
+from starlette.status import HTTP_303_SEE_OTHER, HTTP_403_FORBIDDEN, HTTP_404_NOT_FOUND
 
 from .. import accounts
 from ..async_utils import async_fetch
@@ -28,8 +33,10 @@ from ..subscriptions import (
     move_subscription,
     rename_page,
     reorder_subscriptions,
+    restore_subscription,
     set_publish,
     set_warmup,
+    update_subscription,
 )
 from ..youtube import YoutubeApi, canonical_subscription
 from .jinja import template_page
@@ -40,7 +47,14 @@ NOTICE_MESSAGES = {
     "added": "Added to this page.",
     "removed": "Removed from this page.",
     "moved": "Order updated.",
+    "saved": "Saved.",
+    "reordered": "Order saved.",
+    "restored": "Restored to this page.",
+    "retried": "Name found; the subscription is resolved.",
+    "updated": "Link updated; the subscription is resolved.",
 }
+UNDO_COOKIE = "yourss_undo"
+UNDO_TTL = 300
 ADD_ERROR_MESSAGES = {
     "required": "Paste a handle, a channel or playlist ID, or a YouTube link.",
     "format": "Use @handle, UC..., PL... or a YouTube link.",
@@ -48,6 +62,7 @@ ADD_ERROR_MESSAGES = {
     "duplicate": "This page already follows that channel or playlist.",
     "cap": "This page already follows the maximum number of channels and playlists. Remove one to follow another.",
     "network": "YouTube did not answer. Try again in a moment.",
+    "still_failing": "YouTube still does not return a name for that link. Try again later or change the link.",
 }
 
 
@@ -62,6 +77,69 @@ def _editor_path(name: str) -> str:
 def _editor_redirect(name: str, **params: str) -> RedirectResponse:
     query = urlencode({key: value for key, value in params.items() if value})
     return _redirect(f"{_editor_path(name)}?{query}" if query else _editor_path(name))
+
+
+def _editor_row_redirect(name: str, subscription_id: int, **params: str) -> RedirectResponse:
+    query = urlencode({key: value for key, value in params.items() if value})
+    base = f"{_editor_path(name)}?{query}" if query else _editor_path(name)
+    return _redirect(f"{base}#subscription-{subscription_id}")
+
+
+def _undo_secret(request: Request) -> bytes:
+    secret = str(getattr(request.app.state, "secret_key", "") or "")
+    if not secret:
+        raise HTTPException(HTTP_403_FORBIDDEN, "Session misconfigured")
+    return secret.encode()
+
+
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _unb64(value: str) -> bytes:
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def _sign_undo(request: Request, payload: dict[str, Any]) -> str:
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+    signature = hmac.new(_undo_secret(request), raw, hashlib.sha256).digest()
+    return f"{_b64(raw)}.{_b64(signature)}"
+
+
+def _read_undo(request: Request, page_id: int, user_id: int, page_name: str) -> dict[str, Any] | None:
+    value = request.cookies.get(UNDO_COOKIE)
+    if not value or value.count(".") != 1:
+        return None
+    raw_b64, signature_b64 = value.split(".")
+    try:
+        raw = _unb64(raw_b64)
+        signature = _unb64(signature_b64)
+    except ValueError:
+        return None
+    expected = hmac.new(_undo_secret(request), raw, hashlib.sha256).digest()
+    if not hmac.compare_digest(signature, expected):
+        return None
+    try:
+        payload = json.loads(raw)
+        if int(payload["e"]) <= int(time()):
+            return None
+        if int(payload["p"]) != page_id or int(payload["u"]) != user_id:
+            return None
+        if payload.get("n") != page_name:
+            return None
+        if payload["k"] not in {"channel", "playlist"}:
+            return None
+        if not isinstance(payload["r"], str) or not isinstance(payload["c"], str) or not isinstance(payload["t"], str):
+            return None
+        int(payload["o"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return cast(dict[str, Any], payload)
+
+
+def _undo_secure(request: Request) -> bool:
+    base = current_config.public_base_url or ""
+    return request.url.scheme == "https" or base.startswith("https://")
 
 
 def _error(request: Request, message: str, *, status: int = 400) -> HTMLResponse:
@@ -136,6 +214,7 @@ async def account_page(request: Request, user: accounts.Account = Depends(accoun
     db = request.app.state.db
     pages = await list_pages(db, user.id)
     watched = await db.fetchone("SELECT COUNT(*) FROM watched WHERE user_id = ?", (user.id,))
+    notice = NOTICE_MESSAGES.get(request.query_params.get("notice", ""))
     return template_page(
         request,
         "pages/account.jinja-html",
@@ -144,6 +223,7 @@ async def account_page(request: Request, user: accounts.Account = Depends(accoun
         pages=pages,
         watched_count=int(watched[0]) if watched is not None else 0,
         max_pages=current_config.max_pages_per_user,
+        notice=notice,
     )
 
 
@@ -168,7 +248,7 @@ async def update_account(
             return _error(request, "That username is already taken.")
     await db.execute("UPDATE users SET display_name = ? WHERE id = ?", (display_name.strip()[:80], user.id))
     await db.commit()
-    return _redirect("/account")
+    return _redirect("/account?notice=saved#yourss-profile-title")
 
 
 @router.post("/account/logout-all")
@@ -308,6 +388,13 @@ async def page_editor(
     unresolved = sorted((row for row in rows if row["label"] is None), key=lambda row: str(row["ref"]))
     notice = NOTICE_MESSAGES.get(request.query_params.get("notice", ""))
     add_error = ADD_ERROR_MESSAGES.get(request.query_params.get("add_error", ""))
+    retry_error = ADD_ERROR_MESSAGES.get(request.query_params.get("retry_error", ""))
+    edit_error = ADD_ERROR_MESSAGES.get(request.query_params.get("edit_error", ""))
+    retry_raw = request.query_params.get("retry_id", "")
+    edit_raw = request.query_params.get("edit_id", "")
+    retry_id = int(retry_raw) if retry_raw.isdigit() else None
+    edit_id = int(edit_raw) if edit_raw.isdigit() else None
+    undo_available = _read_undo(request, int(page["id"]), user.id, name) is not None
     return template_page(
         request,
         "pages/account-page.jinja-html",
@@ -321,6 +408,12 @@ async def page_editor(
         total=len(rows),
         notice=notice,
         add_error=add_error,
+        retry_error=retry_error,
+        retry_id=retry_id,
+        edit_error=edit_error,
+        edit_id=edit_id,
+        edit_ref=request.query_params.get("edit_ref", ""),
+        undo_available=undo_available,
         add_ref=request.query_params.get("ref", ""),
         cap_reached=len(rows) >= current_config.max_page_subscriptions,
         max_subscriptions=current_config.max_page_subscriptions,
@@ -350,7 +443,7 @@ async def update_page(
         await set_warmup(db, user.id, target, warmup == "on")
     except SubscriptionError as error:
         return _error(request, str(error))
-    return _redirect(f"/account/pages/{target}")
+    return _redirect(f"{_editor_path(target)}?notice=saved#yourss-settings-title")
 
 
 @router.post("/account/pages/{name}/delete", response_model=None)
@@ -415,7 +508,7 @@ async def delete_subscription_route(
     if page is None:
         raise HTTPException(HTTP_404_NOT_FOUND, "Page not found")
     target = await db.fetchone(
-        "SELECT kind FROM subscriptions WHERE page_id = ? AND id = ?",
+        "SELECT ref, kind, canonical_id, position, created_at FROM subscriptions WHERE page_id = ? AND id = ?",
         (int(page["id"]), subscription_id),
     )
     if target is None:
@@ -425,7 +518,165 @@ async def delete_subscription_route(
         await delete_subscription(db, int(page["id"]), subscription_id)
     except SubscriptionError as error:
         return _error(request, str(error))
-    return _redirect(f"{_editor_path(name)}?notice=removed#group-{kind}s")
+    payload = {
+        "p": int(page["id"]),
+        "u": user.id,
+        "n": name,
+        "r": str(target["ref"]),
+        "k": kind,
+        "c": str(target["canonical_id"]),
+        "o": int(target["position"]),
+        "t": str(target["created_at"]),
+        "e": int(time()) + UNDO_TTL,
+    }
+    response = _redirect(f"{_editor_path(name)}?notice=removed#group-{kind}s")
+    response.set_cookie(
+        UNDO_COOKIE,
+        _sign_undo(request, payload),
+        max_age=UNDO_TTL,
+        path="/account",
+        secure=_undo_secure(request),
+        httponly=True,
+        samesite="lax",
+    )
+    return response
+
+
+@router.post("/account/pages/{name}/subscriptions/undo", response_model=None)
+async def undo_subscription_route(
+    request: Request,
+    name: str,
+    user: accounts.Account = Depends(accounts.require_user),
+    csrf_token: Annotated[str, Form()] = "",
+) -> HTMLResponse | RedirectResponse:
+    accounts.validate_csrf(request, csrf_token)
+    db = request.app.state.db
+    page = await get_page(db, user.id, name)
+    if page is None:
+        raise HTTPException(HTTP_404_NOT_FOUND, "Page not found")
+    payload = _read_undo(request, int(page["id"]), user.id, name)
+    if payload is None:
+        return _error(request, "That undo is no longer available.", status=400)
+    try:
+        subscription = await restore_subscription(
+            db,
+            current_config,
+            int(page["id"]),
+            str(payload["r"]),
+            str(payload["k"]),
+            str(payload["c"]),
+            int(payload["o"]),
+            str(payload["t"]),
+        )
+    except LimitError as error:
+        return _error(request, str(error), status=400)
+    except (DuplicateError, SubscriptionError, sqlite3.IntegrityError):
+        return _error(request, "That channel or playlist could not be restored.", status=400)
+    response = _redirect(f"{_editor_path(name)}?notice=restored#subscription-{int(subscription['id'])}")
+    response.delete_cookie(UNDO_COOKIE, path="/account")
+    return response
+
+
+@router.post("/account/pages/{name}/subscriptions/{subscription_id}/retry", response_model=None)
+async def retry_subscription_route(
+    request: Request,
+    name: str,
+    subscription_id: int,
+    user: accounts.Account = Depends(accounts.require_user),
+    csrf_token: Annotated[str, Form()] = "",
+) -> HTMLResponse | RedirectResponse:
+    accounts.validate_csrf(request, csrf_token)
+    db = request.app.state.db
+    page = await get_page(db, user.id, name)
+    if page is None:
+        raise HTTPException(HTTP_404_NOT_FOUND, "Page not found")
+    row = await db.fetchone(
+        "SELECT ref FROM subscriptions WHERE page_id = ? AND id = ?",
+        (int(page["id"]), subscription_id),
+    )
+    if row is None:
+        raise HTTPException(HTTP_404_NOT_FOUND, "Subscription not found")
+    ref = str(row["ref"])
+    try:
+        kind, canonical = await _resolve_ref(ref)
+        statuses = await async_fetch([canonical], api=YoutubeApi(), refresh=True)
+    except DuplicateError:
+        return _editor_row_redirect(name, subscription_id, retry_error="duplicate", retry_id=str(subscription_id))
+    except HTTPStatusError as error:
+        code = "not_found" if error.response.status_code == HTTP_404_NOT_FOUND else "network"
+        return _editor_row_redirect(name, subscription_id, retry_error=code, retry_id=str(subscription_id))
+    except (HTTPError, TimeoutException):
+        return _editor_row_redirect(name, subscription_id, retry_error="network", retry_id=str(subscription_id))
+    except (SubscriptionError, ValueError):
+        return _editor_row_redirect(name, subscription_id, retry_error="format", retry_id=str(subscription_id))
+    status = statuses[0] if statuses else None
+    if status is None or status.label is None:
+        return _editor_row_redirect(name, subscription_id, retry_error="still_failing", retry_id=str(subscription_id))
+    try:
+        await update_subscription(db, int(page["id"]), subscription_id, ref, canonical, kind)
+    except DuplicateError:
+        return _editor_row_redirect(name, subscription_id, retry_error="duplicate", retry_id=str(subscription_id))
+    except SubscriptionError:
+        raise HTTPException(HTTP_404_NOT_FOUND, "Subscription not found") from None
+    return _editor_row_redirect(name, subscription_id, notice="retried")
+
+
+@router.post("/account/pages/{name}/subscriptions/{subscription_id}/edit", response_model=None)
+async def edit_subscription_route(
+    request: Request,
+    name: str,
+    subscription_id: int,
+    user: accounts.Account = Depends(accounts.require_user),
+    ref: Annotated[str, Form(max_length=2048)] = "",
+    csrf_token: Annotated[str, Form()] = "",
+) -> HTMLResponse | RedirectResponse:
+    accounts.validate_csrf(request, csrf_token)
+    db = request.app.state.db
+    page = await get_page(db, user.id, name)
+    if page is None:
+        raise HTTPException(HTTP_404_NOT_FOUND, "Page not found")
+    row = await db.fetchone(
+        "SELECT id FROM subscriptions WHERE page_id = ? AND id = ?",
+        (int(page["id"]), subscription_id),
+    )
+    if row is None:
+        raise HTTPException(HTTP_404_NOT_FOUND, "Subscription not found")
+    if not ref.strip():
+        return _editor_row_redirect(
+            name, subscription_id, edit_error="required", edit_id=str(subscription_id), edit_ref=ref
+        )
+    try:
+        kind, canonical = await _resolve_ref(ref)
+        statuses = await async_fetch([canonical], api=YoutubeApi(), refresh=True)
+    except DuplicateError:
+        return _editor_row_redirect(
+            name, subscription_id, edit_error="duplicate", edit_id=str(subscription_id), edit_ref=ref
+        )
+    except HTTPStatusError as error:
+        code = "not_found" if error.response.status_code == HTTP_404_NOT_FOUND else "network"
+        return _editor_row_redirect(name, subscription_id, edit_error=code, edit_id=str(subscription_id), edit_ref=ref)
+    except (HTTPError, TimeoutException):
+        return _editor_row_redirect(
+            name, subscription_id, edit_error="network", edit_id=str(subscription_id), edit_ref=ref
+        )
+    except (SubscriptionError, ValueError):
+        return _editor_row_redirect(
+            name, subscription_id, edit_error="format", edit_id=str(subscription_id), edit_ref=ref
+        )
+    status = statuses[0] if statuses else None
+    if status is None or status.label is None:
+        return _editor_row_redirect(
+            name, subscription_id, edit_error="still_failing", edit_id=str(subscription_id), edit_ref=ref
+        )
+    try:
+        await update_subscription(db, int(page["id"]), subscription_id, ref, canonical, kind)
+    except DuplicateError:
+        return _editor_row_redirect(
+            name, subscription_id, edit_error="duplicate", edit_id=str(subscription_id), edit_ref=ref
+        )
+    except SubscriptionError:
+        raise HTTPException(HTTP_404_NOT_FOUND, "Subscription not found") from None
+    return _editor_row_redirect(name, subscription_id, notice="updated")
 
 
 @router.post("/account/pages/{name}/subscriptions/{subscription_id}/move", response_model=None)
@@ -471,4 +722,4 @@ async def reorder_subscriptions_route(
         await reorder_subscriptions(db, int(page["id"]), order)
     except (SubscriptionError, ValueError) as error:
         return _error(request, str(error))
-    return _redirect(f"/account/pages/{name}")
+    return _redirect(f"{_editor_path(name)}?notice=reordered#yourss-page-title")

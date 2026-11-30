@@ -198,7 +198,9 @@ async def import_users_file(db: Database, settings: AppSettings) -> None:
 
 async def list_pages(db: Database, user_id: int) -> list[aiosqlite.Row]:
     return await db.fetchall(
-        "SELECT id, user_id, name, publish, warmup, position FROM pages WHERE user_id = ? ORDER BY position, name",
+        "SELECT id, user_id, name, publish, warmup, position, "
+        "(SELECT COUNT(*) FROM subscriptions s WHERE s.page_id = pages.id) AS subscription_count "
+        "FROM pages WHERE user_id = ? ORDER BY position, name",
         (user_id,),
     )
 
@@ -361,6 +363,95 @@ async def delete_subscription(db: Database, page_id: int, subscription_id: int) 
     await db.commit()
     if cursor.rowcount == 0:
         raise SubscriptionError("subscription not found")
+
+
+async def restore_subscription(
+    db: Database,
+    settings: AppSettings,
+    page_id: int,
+    ref: str,
+    kind: str,
+    canonical_id: str,
+    position: int,
+    created_at: str,
+) -> aiosqlite.Row:
+    """Put a removed row back at its old position; idempotent on canonical_id."""
+    if kind not in ("channel", "playlist"):
+        raise SubscriptionError("subscription kind must be channel or playlist")
+    async with db.transaction():
+        existing = await db.fetchone(
+            "SELECT id, page_id, ref, kind, canonical_id, position FROM subscriptions "
+            "WHERE page_id = ? AND canonical_id = ?",
+            (page_id, canonical_id),
+        )
+        if existing is not None:
+            return existing
+        count_row = await db.fetchone("SELECT COUNT(*) FROM subscriptions WHERE page_id = ?", (page_id,))
+        count = int(count_row[0]) if count_row is not None else 0
+        if count >= settings.max_page_subscriptions:
+            raise LimitError(f"subscription limit of {settings.max_page_subscriptions} reached")
+        target = max(0, min(int(position), count))
+        await db.execute(
+            "UPDATE subscriptions SET position = position + 1 WHERE page_id = ? AND position >= ?",
+            (page_id, target),
+        )
+        cursor = await db.execute(
+            "INSERT INTO subscriptions (page_id, ref, kind, canonical_id, position, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (page_id, ref, kind, canonical_id, target, created_at),
+        )
+        rows = await db.fetchall("SELECT id FROM subscriptions WHERE page_id = ? ORDER BY position, id", (page_id,))
+        for index, row in enumerate(rows):
+            row_id = row["id"]
+            if row_id is None:  # pragma: no cover - id is the primary key
+                continue
+            await db.execute(
+                "UPDATE subscriptions SET position = ? WHERE page_id = ? AND id = ?",
+                (index, page_id, int(row_id)),
+            )
+    if cursor.lastrowid is None:  # pragma: no cover - insert succeeded
+        raise SubscriptionError("restored subscription has no id")
+    subscription = await db.fetchone(
+        "SELECT id, page_id, ref, kind, canonical_id, position FROM subscriptions WHERE id = ?",
+        (int(cursor.lastrowid),),
+    )
+    if subscription is None:  # pragma: no cover - insert succeeded
+        raise SubscriptionError("restored subscription not found")
+    return subscription
+
+
+async def update_subscription(
+    db: Database,
+    page_id: int,
+    subscription_id: int,
+    ref: str,
+    canonical_id: str,
+    kind: str,
+) -> aiosqlite.Row:
+    """Replace a subscription's reference in place; position is untouched."""
+    ref = ref.strip()
+    if not ref:
+        raise SubscriptionError("subscription reference is empty")
+    if kind not in ("channel", "playlist"):
+        raise SubscriptionError("subscription kind must be channel or playlist")
+    try:
+        async with db.transaction():
+            cursor = await db.execute(
+                "UPDATE subscriptions SET ref = ?, canonical_id = ?, kind = ? WHERE page_id = ? AND id = ?",
+                (ref, canonical_id or ref, kind, page_id, subscription_id),
+            )
+            if cursor.rowcount == 0:
+                raise SubscriptionError("subscription not found")
+    except sqlite3.IntegrityError as exc:
+        raise DuplicateError("subscription already exists") from exc
+    row = await db.fetchone(
+        "SELECT id, page_id, ref, kind, canonical_id, position, created_at "
+        "FROM subscriptions WHERE page_id = ? AND id = ?",
+        (page_id, subscription_id),
+    )
+    if row is None:
+        raise SubscriptionError("subscription not found")
+    return row
 
 
 async def move_subscription(db: Database, page_id: int, subscription_id: int, direction: str) -> bool:

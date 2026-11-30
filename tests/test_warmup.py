@@ -82,6 +82,9 @@ async def test_warm_forever_survives_a_failing_round(monkeypatch: MonkeyPatch) -
 
     monkeypatch.setattr("yourss.warmup.warm_round", failing_round)
     lines: list[str] = []
+    # WHY: the default sink formats a full traceback synchronously and starves the
+    # 10ms loop before a second round can run; keep only the capturing sink here.
+    logger.remove()
     handler = logger.add(lambda message: lines.append(message.strip()), level="ERROR", format="{message}")
     task = asyncio.create_task(warm_forever(timedelta(milliseconds=10)))
     try:

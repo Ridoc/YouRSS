@@ -5,17 +5,23 @@
   <header class="yourss-account-head">
     <div>
       <p class="yourss-eyebrow"><a href="/account" aria-label="Back to your account">Your account</a></p>
-      <h1 id="yourss-page-title">{{ page.name }}</h1>
+      <h1 id="yourss-page-title" tabindex="-1"{% if notice or retry_error or edit_error %} aria-describedby="yourss-save-notice"{% endif %}>{{ page.name }}</h1>
       <p class="yourss-muted">{{ total }} of {{ max_subscriptions }} followed &middot; {{ channels|length }} channels &middot; {{ playlists|length }} playlists</p>
-      <p class="yourss-muted">Channels and playlists this page follows through YouTube RSS; not your YouTube subscriptions.</p>
+      <p class="yourss-muted">A page is a set of channels that appears in your sidebar. This page follows them through YouTube RSS, not your YouTube subscriptions. Changes take effect on your next visit.</p>
     </div>
     <div class="yourss-account-actions">
       <a class="yourss-btn" href="/u/{{ account.username }}/{{ page.name|urlencode }}">View videos</a>
-      <a class="yourss-btn" href="/u/{{ account.username }}">All folders</a>
+      <a class="yourss-btn" href="/u/{{ account.username }}">All pages</a>
     </div>
   </header>
 
-  <div class="yourss-notice" role="status" aria-live="polite">{% if notice %}{{ notice }}{% endif %}</div>
+  <div id="yourss-save-notice" class="yourss-notice" role="status" aria-live="polite">{% if notice %}{{ notice }}{% elif retry_error or edit_error %}{{ retry_error or edit_error }}{% endif %}</div>
+  {% if undo_available %}
+  <form method="post" action="/account/pages/{{ page.name|urlencode }}/subscriptions/undo" class="yourss-undo-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <button class="yourss-btn" type="submit">Undo</button>
+  </form>
+  {% endif %}
 
   <section class="yourss-card yourss-follow-card" aria-labelledby="yourss-follow-title">
     <h2 id="yourss-follow-title">Follow a channel or playlist</h2>
@@ -37,18 +43,38 @@
     </form>
   </section>
 
+  {% if channels|length > 1 or playlists|length > 1 %}
+  <div class="yourss-reorder-bar">
+    <span class="yourss-muted">Reorder subscriptions</span>
+    <button type="button" class="yourss-btn yourss-reorder-toggle" data-action="reorder-toggle" hidden>Reorder</button>
+    <form method="post" action="/account/pages/{{ page.name|urlencode }}/subscriptions/reorder" class="yourss-reorder-form" hidden>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="ids" value="{{ rows|map(attribute='id')|join(',') }}" />
+      <button class="yourss-btn" type="submit">Save order</button>
+      <button type="button" class="yourss-btn yourss-reset-btn" data-action="reorder-cancel">Cancel</button>
+    </form>
+  </div>
+  {% endif %}
+
   <section class="yourss-card" aria-labelledby="group-channels">
     <h2 id="group-channels" tabindex="-1">Channels <span class="yourss-muted">{{ channels|length }} followed</span></h2>
     {% if channels %}
     <ul class="yourss-sub-list" aria-labelledby="group-channels">
       {% for row in channels %}
-      <li id="subscription-{{ row.id }}" class="yourss-sub-row" tabindex="-1" aria-posinset="{{ loop.index }}" aria-setsize="{{ channels|length }}">
+      <li id="subscription-{{ row.id }}" class="yourss-sub-row" tabindex="-1" data-subscription-id="{{ row.id }}" data-kind="{{ row.kind }}" aria-posinset="{{ loop.index }}" aria-setsize="{{ channels|length }}">
         {{ avatar(row.channel, 28) }}
         <span class="yourss-sub-identity">
           <span class="yourss-sub-name">{{ row.label }}</span>
-          <span class="yourss-sub-ref">{{ row.canonical }}</span>
+          {% if row.failed %}<span class="yourss-sub-ref">{{ row.canonical }}</span>
+          <span class="yourss-sub-reason">Feed issue: {{ row.reason or 'Could not be loaded' }}</span>{% elif row.stale %}
+          <span class="yourss-sub-reason">Cached copy, {{ row.age|age_text }} old</span>{% endif %}
         </span>
-        {{ state_marker(row) }}
+        {{ state_marker(row, false) }}
+        <div class="yourss-reorder-controls">
+          <span class="yourss-reorder-handle" draggable="true" title="Drag to reorder" aria-hidden="true"><svg><use href="#i-menu" /></svg></span>
+          <button type="button" class="yourss-icon-btn is-small" data-action="reorder-up" aria-label="Move {{ row.label }} up"{% if loop.first %} disabled{% endif %}><svg class="is-flipped"><use href="#i-chevron" /></svg></button>
+          <button type="button" class="yourss-icon-btn is-small" data-action="reorder-down" aria-label="Move {{ row.label }} down"{% if loop.last %} disabled{% endif %}><svg><use href="#i-chevron" /></svg></button>
+        </div>
         <div class="yourss-sub-actions">
           {% if channels|length > 1 %}
           <form method="post" action="/account/pages/{{ page.name|urlencode }}/subscriptions/{{ row.id }}/move">
@@ -80,13 +106,20 @@
     {% if playlists %}
     <ul class="yourss-sub-list" aria-labelledby="group-playlists">
       {% for row in playlists %}
-      <li id="subscription-{{ row.id }}" class="yourss-sub-row" tabindex="-1" aria-posinset="{{ loop.index }}" aria-setsize="{{ playlists|length }}">
+      <li id="subscription-{{ row.id }}" class="yourss-sub-row" tabindex="-1" data-subscription-id="{{ row.id }}" data-kind="{{ row.kind }}" aria-posinset="{{ loop.index }}" aria-setsize="{{ playlists|length }}">
         <span class="yourss-sub-icon" aria-hidden="true"><svg><use href="#i-list" /></svg></span>
         <span class="yourss-sub-identity">
           <span class="yourss-sub-name">{{ row.label }}</span>
-          <span class="yourss-sub-ref">{{ row.canonical }}</span>
+          {% if row.failed %}<span class="yourss-sub-ref">{{ row.canonical }}</span>
+          <span class="yourss-sub-reason">Feed issue: {{ row.reason or 'Could not be loaded' }}</span>{% elif row.stale %}
+          <span class="yourss-sub-reason">Cached copy, {{ row.age|age_text }} old</span>{% endif %}
         </span>
-        {{ state_marker(row) }}
+        {{ state_marker(row, false) }}
+        <div class="yourss-reorder-controls">
+          <span class="yourss-reorder-handle" draggable="true" title="Drag to reorder" aria-hidden="true"><svg><use href="#i-menu" /></svg></span>
+          <button type="button" class="yourss-icon-btn is-small" data-action="reorder-up" aria-label="Move {{ row.label }} up"{% if loop.first %} disabled{% endif %}><svg class="is-flipped"><use href="#i-chevron" /></svg></button>
+          <button type="button" class="yourss-icon-btn is-small" data-action="reorder-down" aria-label="Move {{ row.label }} down"{% if loop.last %} disabled{% endif %}><svg><use href="#i-chevron" /></svg></button>
+        </div>
         <div class="yourss-sub-actions">
           {% if playlists|length > 1 %}
           <form method="post" action="/account/pages/{{ page.name|urlencode }}/subscriptions/{{ row.id }}/move">
@@ -115,7 +148,7 @@
 
   {% if unresolved %}
   <section class="yourss-card" aria-labelledby="group-unresolved">
-    <h2 id="group-unresolved" tabindex="-1">Unresolved</h2>
+    <h2 id="group-unresolved" tabindex="-1">Needs attention <span class="yourss-muted">{{ unresolved|length }} to repair</span></h2>
     <ul class="yourss-sub-list" aria-labelledby="group-unresolved">
       {% for row in unresolved %}
       <li id="subscription-{{ row.id }}" class="yourss-sub-row is-unresolved" tabindex="-1">
@@ -124,8 +157,29 @@
           <span class="yourss-sub-name">name unavailable</span>
           <span class="yourss-sub-ref">{{ row.ref }}</span>
           <span class="yourss-sub-reason">{{ row.reason or 'Could not be fetched' }}</span>
+          {% if retry_error and retry_id == row.id %}
+          <span class="yourss-sub-reason" role="alert">{{ retry_error }}</span>
+          {% endif %}
         </span>
-        <div class="yourss-sub-actions">
+        <div class="yourss-sub-actions yourss-unresolved-actions">
+          <form method="post" action="/account/pages/{{ page.name|urlencode }}/subscriptions/{{ row.id }}/retry" data-submit-once>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+            <button class="yourss-btn yourss-reset-btn" type="submit" aria-label="Retry {{ row.ref }}">Retry</button>
+          </form>
+          <details class="yourss-inline-details"{% if edit_error and edit_id == row.id %} open{% endif %}>
+            <summary class="yourss-btn">Change link</summary>
+            <form method="post" action="/account/pages/{{ page.name|urlencode }}/subscriptions/{{ row.id }}/edit" data-submit-once>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+              <label class="yourss-muted" for="edit-ref-{{ row.id }}">New link or ID</label>
+              <input id="edit-ref-{{ row.id }}" name="ref" value="{% if edit_id == row.id %}{{ edit_ref }}{% else %}{{ row.ref }}{% endif %}" required
+                autocapitalize="none" autocorrect="off" spellcheck="false"
+                {% if edit_error and edit_id == row.id %}aria-invalid="true" aria-describedby="edit-error-{{ row.id }}"{% endif %} />
+              {% if edit_error and edit_id == row.id %}
+              <p id="edit-error-{{ row.id }}" class="yourss-sub-reason" role="alert">{{ edit_error }}</p>
+              {% endif %}
+              <button class="yourss-btn" type="submit">Save link</button>
+            </form>
+          </details>
           <form method="post" action="/account/pages/{{ page.name|urlencode }}/subscriptions/{{ row.id }}/delete">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
             <button class="yourss-btn yourss-reset-btn" type="submit" aria-label="Remove {{ row.ref }} from {{ page.name }}">Remove</button>
@@ -138,14 +192,17 @@
   {% endif %}
 
   <section class="yourss-card" aria-labelledby="yourss-settings-title">
-    <h2 id="yourss-settings-title">Page settings</h2>
+    <h2 id="yourss-settings-title" tabindex="-1"{% if notice %} aria-describedby="yourss-save-notice"{% endif %}>Page settings</h2>
     <form method="post" action="/account/pages/{{ page.name|urlencode }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
       <label for="yourss-page-name">Page name</label>
       <input id="yourss-page-name" name="new_name" value="{{ page.name }}" required />
-      <label for="yourss-page-publish">Public name (optional)</label>
-      <input id="yourss-page-publish" name="publish" value="{{ page.publish or '' }}" />
-      <label class="yourss-check"><input type="checkbox" name="warmup" {% if page.warmup %}checked{% endif %} /> Refresh in background</label>
+      <label for="yourss-page-publish">Public link (optional)</label>
+      <input id="yourss-page-publish" name="publish" value="{{ page.publish or '' }}" aria-describedby="yourss-page-publish-hint" />
+      <p id="yourss-page-publish-hint" class="yourss-muted">Anyone with the link can read it. Leave empty to keep the page private.</p>
+      {% if page.publish %}<p class="yourss-muted">Current public link: <a href="/p/{{ page.publish }}">/p/{{ page.publish }}</a></p>{% endif %}
+      <label class="yourss-check"><input type="checkbox" name="warmup" {% if page.warmup %}checked{% endif %} /> Keep this page updated automatically</label>
+      <p class="yourss-muted">When off, the page refreshes when someone opens it.</p>
       <button class="yourss-btn" type="submit">Save page</button>
     </form>
     <form method="post" action="/account/pages/{{ page.name|urlencode }}/delete" onsubmit="return confirm('Delete this page and its subscriptions?')">

@@ -1,5 +1,6 @@
 import re
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
@@ -44,6 +45,13 @@ async def test_home(client: AsyncClient) -> None:
     assert soup.find("form", class_="yourss-add-form") is not None
     themes = soup.select('.yourss-home-themes [data-action="set-theme"]')
     assert [str(el["data-value"]) for el in themes] == ["neon", "dark", "light"]
+    # The persistent menu trigger exposes the drawer state; the backdrop is not a toggle
+    trigger = soup.select_one('button[data-action="menu"][aria-label="Menu"]')
+    assert trigger is not None
+    assert trigger["aria-expanded"] == "false"
+    assert trigger["aria-controls"] == "yourss-sidebar"
+    backdrop = soup.select_one(".yourss-backdrop")
+    assert backdrop is not None and not backdrop.has_attr("aria-expanded")
     # The demo page is a plain subscription list
     demo = soup.find("a", id="yourss-demo")
     assert demo is not None
@@ -237,6 +245,11 @@ async def test_user_folder(client: AsyncClient) -> None:
     soup = BeautifulSoup(resp.text, "html.parser")
     (title,) = soup.select("title")
     assert title.get_text() == "YouRSS+ - /u/alice"
+    # The phone folder-name trigger exposes the same drawer state
+    folder_name = soup.select_one("#yourss-folder-name")
+    assert folder_name is not None
+    assert folder_name["aria-expanded"] == "false"
+    assert folder_name["aria-controls"] == "yourss-sidebar"
     # The folder of the address is open with its entries, its Home is the content
     assert [str(folder["data-folder"]) for folder in soup.select("details.yourss-folder[open]")] == ["Homepage"]
     links = [str(a["hx-push-url"]) for a in soup.select("ul[data-folder-list=Homepage] a")]
@@ -794,7 +807,10 @@ async def test_signed_in_account_entry_points_and_owner_manage(
     assert editor.status_code == 200
     esoup = BeautifulSoup(editor.text, "html.parser")
     assert any(link.get_text(" ", strip=True) == "View videos" for link in esoup.select("a"))
-    assert any(link.get_text(" ", strip=True) == "All folders" for link in esoup.select("a"))
+    assert any(link.get_text(" ", strip=True) == "All pages" for link in esoup.select("a"))
+    assert "Public link (optional)" in editor.text
+    assert "Anyone with the link can read it." in editor.text
+    assert "Keep this page updated automatically" in editor.text
 
     # The account page itself has no topbar self-link, and its brand leads home.
     account = await client.get("/account")
@@ -808,7 +824,30 @@ async def test_signed_in_account_entry_points_and_owner_manage(
     assert top_brand["href"] == "/"
     assert side_brand["href"] == "/"
     assert side_account["aria-current"] == "page"
-    assert any(link.get_text(" ", strip=True) == "All folders" for link in asoup.select("a"))
+    assert any(link.get_text(" ", strip=True) == "All pages" for link in asoup.select("a"))
+    page_link = asoup.select_one(f'a[href="/u/nav-owner/{quote(page)}"]')
+    manage_link = asoup.select_one(f'a[href="/account/pages/{quote(page)}"]')
+    assert page_link is not None and page_link.get_text(" ", strip=True) == page
+    assert manage_link is not None and manage_link.get_text(" ", strip=True) == "Manage"
+    meta = asoup.select_one(".yourss-account-pages .yourss-account-meta")
+    assert meta is not None
+    assert "No subscriptions yet" in meta.get_text(" ", strip=True)
+    assert "followed" not in meta.get_text(" ", strip=True)
+    assert 'id="yourss-watched-count"' in account.text
+    assert 'id="yourss-import-status"' in account.text
+    assert "Public link (optional)" in account.text
+    assert "Keep this page updated automatically" in account.text
+
+    await db.execute("UPDATE pages SET publish = ? WHERE name = ? AND user_id = ?", ("nav-page", page, owner))
+    await db.commit()
+    public_account = await client.get("/account")
+    public_soup = BeautifulSoup(public_account.text, "html.parser")
+    public_link = public_soup.select_one('a[href="/p/nav-page"]')
+    assert public_link is not None and public_link.get_text(" ", strip=True) == "/p/nav-page"
+    assert public_link.find_previous_sibling("span", class_="yourss-badge") is not None
+    public_editor = await client.get(f"/account/pages/{quote(page)}")
+    assert "Current public link" in public_editor.text
+    assert "/p/nav-page" in public_editor.text
 
 
 async def test_signed_out_pages_have_no_account_entry_points(client: AsyncClient) -> None:
@@ -817,3 +856,10 @@ async def test_signed_out_pages_have_no_account_entry_points(client: AsyncClient
     soup = BeautifulSoup(response.text, "html.parser")
     assert soup.select('a[href="/account"]') == []
     assert soup.select_one("a.yourss-manage-link") is None
+
+
+def test_watched_import_updates_counter_and_status() -> None:
+    source = (Path(__file__).parents[1] / "src" / "yourss" / "static" / "yourss-watched.js").read_text()
+    assert "yourss-watched-count" in source
+    assert "yourss-import-status" in source
+    assert "Could not import, try again." in source

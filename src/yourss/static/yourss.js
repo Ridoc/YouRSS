@@ -455,6 +455,154 @@ function initEditablePage() {
   }
 }
 
+/* ---------- subscription reorder (page editor) ---------- */
+let reorderState = null
+
+const reorderIds = () =>
+  reorderState.idsInput.value
+    .split(",")
+    .map(Number)
+    .filter((id) => Number.isFinite(id))
+
+function reorderRowMap() {
+  return new Map(
+    $$(".yourss-sub-row[data-subscription-id]").map((row) => [Number(row.dataset.subscriptionId), row]),
+  )
+}
+
+function updateReorderButtons() {
+  const groups = new Map()
+  $$(".yourss-sub-row[data-kind]").forEach((row) => {
+    const kind = row.dataset.kind
+    if (!groups.has(kind)) groups.set(kind, [])
+    groups.get(kind).push(row)
+  })
+  groups.forEach((group) => {
+    group.forEach((row, index) => {
+      row.setAttribute("aria-posinset", String(index + 1))
+      row.setAttribute("aria-setsize", String(group.length))
+      const up = row.querySelector('[data-action="reorder-up"]')
+      const down = row.querySelector('[data-action="reorder-down"]')
+      if (up) up.disabled = index === 0
+      if (down) down.disabled = index === group.length - 1
+    })
+  })
+}
+
+function setReorderMode(on) {
+  if (!reorderState) return
+  document.body.classList.toggle("reorder-mode", on)
+  reorderState.toggle.hidden = on
+  reorderState.form.hidden = !on
+  if (on) {
+    reorderState.idsInput.value = reorderState.initialIds.join(",")
+    updateReorderButtons()
+    reorderState.form.querySelector('button[type="submit"]')?.focus()
+  }
+}
+
+function moveReorderRow(el, step) {
+  if (!reorderState) return
+  const row = el.closest(".yourss-sub-row[data-subscription-id]")
+  if (!row) return
+  const ids = reorderIds()
+  const rows = reorderRowMap()
+  const id = Number(row.dataset.subscriptionId)
+  const index = ids.indexOf(id)
+  if (index < 0) return
+  let neighbour = index + step
+  while (neighbour >= 0 && neighbour < ids.length) {
+    if (rows.get(ids[neighbour])?.dataset.kind === row.dataset.kind) break
+    neighbour += step
+  }
+  const target = rows.get(ids[neighbour])
+  if (!target) return
+  ids.splice(index, 1)
+  ids.splice(neighbour, 0, id)
+  reorderState.idsInput.value = ids.join(",")
+  if (step < 0) target.before(row)
+  else target.after(row)
+  updateReorderButtons()
+  const direction = step < 0 ? "up" : "down"
+  const same = row.querySelector(`[data-action="reorder-${direction}"]`)
+  const opposite = row.querySelector(`[data-action="reorder-${direction === "up" ? "down" : "up"}"]`)
+  const next = same && !same.disabled ? same : opposite && !opposite.disabled ? opposite : row
+  next.focus()
+}
+
+function initReorder() {
+  const bar = $(".yourss-reorder-bar")
+  if (!bar) return
+  const toggle = bar.querySelector(".yourss-reorder-toggle")
+  const form = bar.querySelector(".yourss-reorder-form")
+  const idsInput = form?.elements.namedItem("ids")
+  if (!(toggle instanceof HTMLButtonElement) || !(form instanceof HTMLFormElement) || !(idsInput instanceof HTMLInputElement)) {
+    return
+  }
+  reorderState = {
+    toggle,
+    form,
+    idsInput,
+    initialIds: idsInput.value
+      .split(",")
+      .map(Number)
+      .filter((id) => Number.isFinite(id)),
+  }
+  toggle.hidden = false
+  updateReorderButtons()
+}
+
+// A pointer drag is a shortcut for the same same-kind move the buttons do.
+on("dragstart", (event) => {
+  if (!reorderState || !document.body.classList.contains("reorder-mode")) return
+  const handle = event.target instanceof Element ? event.target.closest(".yourss-reorder-handle") : null
+  const row = handle?.closest(".yourss-sub-row[data-subscription-id]")
+  if (!row || !event.dataTransfer) return
+  event.dataTransfer.effectAllowed = "move"
+  event.dataTransfer.setData("text/plain", row.dataset.subscriptionId)
+  row.classList.add("is-dragging")
+})
+
+on("dragover", (event) => {
+  if (!reorderState || !document.body.classList.contains("reorder-mode")) return
+  const target = event.target instanceof Element ? event.target.closest(".yourss-sub-row[data-subscription-id]") : null
+  const source = $(".yourss-sub-row.is-dragging")
+  if (!target || !source || target === source || target.dataset.kind !== source.dataset.kind) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+})
+
+on("drop", (event) => {
+  if (!reorderState || !document.body.classList.contains("reorder-mode")) return
+  const target = event.target instanceof Element ? event.target.closest(".yourss-sub-row[data-subscription-id]") : null
+  const source = $(".yourss-sub-row.is-dragging")
+  if (!target || !source || target === source || target.dataset.kind !== source.dataset.kind) return
+  event.preventDefault()
+  const ids = reorderIds()
+  const sourceId = Number(source.dataset.subscriptionId)
+  const targetId = Number(target.dataset.subscriptionId)
+  const from = ids.indexOf(sourceId)
+  const to = ids.indexOf(targetId)
+  if (from < 0 || to < 0) return
+  const rect = target.getBoundingClientRect()
+  const after = event.clientY >= rect.top + rect.height / 2
+  // WHY: remove first, then insert at the target's post-removal index so the hidden
+  // order and the DOM order agree on both sides of the drop midpoint.
+  const insertAt = from < to ? (after ? to : to - 1) : after ? to + 1 : to
+  ids.splice(from, 1)
+  ids.splice(insertAt, 0, sourceId)
+  reorderState.idsInput.value = ids.join(",")
+  if (after) target.after(source)
+  else target.before(source)
+  source.classList.remove("is-dragging")
+  updateReorderButtons()
+  source.focus()
+})
+
+on("dragend", () => {
+  $(".yourss-sub-row.is-dragging")?.classList.remove("is-dragging")
+})
+
 // First page built from the home page: show where subscriptions are added, and keep the command
 // highlighted (with the menu which holds it on phones) until it is used.
 function welcome() {
@@ -496,6 +644,33 @@ function retryAvatar(event) {
   }
 }
 
+/* ---------- mobile drawer: one owner of open/closed state ---------- */
+const menuMedia = matchMedia("(max-width: 899px)")
+let menuTrigger = null
+
+function setMenu(open, { focus = true } = {}) {
+  const sidebar = $("#yourss-sidebar")
+  const main = $(".yourss-main")
+  const topbar = $(".yourss-topbar")
+  const mobile = menuMedia.matches
+  document.body.classList.toggle("menu-open", open)
+  $$('[data-action="menu"]:not(.yourss-backdrop)').forEach((el) =>
+    el.setAttribute("aria-expanded", String(open)),
+  )
+  // WHY: desktop keeps the static sidebar; only the off-canvas drawer is inert while closed.
+  if (sidebar) sidebar.inert = mobile && !open
+  if (main) main.inert = mobile && open
+  if (topbar) topbar.inert = mobile && open
+  if (open) {
+    sidebar?.querySelector("a, button, input, [tabindex]")?.focus()
+    return
+  }
+  if (focus && menuTrigger) menuTrigger.focus()
+  menuTrigger = null
+}
+
+menuMedia.addEventListener("change", () => setMenu(false, { focus: false }))
+
 /* ---------- commands: one entry per `data-action` value ---------- */
 const actions = {
   play: (el) => play(videoOf(el).dataset.videoId),
@@ -522,7 +697,14 @@ const actions = {
     el.classList.add("is-done")
   },
   tab: (el) => $$(".yourss-tab", el.closest('[role="tablist"]')).forEach((tab) => setPressed(tab, tab === el)),
-  menu: () => document.body.classList.toggle("menu-open"),
+  menu: (el) => {
+    if (document.body.classList.contains("menu-open")) {
+      setMenu(false)
+    } else if (el && !el.classList.contains("yourss-backdrop")) {
+      menuTrigger = el
+      setMenu(true)
+    }
+  },
   rail: () => setSetting("rail", flag("rail") ? "0" : "1"),
   settings: () => $("#yourss-settings").showModal(),
   shortcuts: () => $("#yourss-shortcuts").showModal(),
@@ -547,6 +729,10 @@ const actions = {
     search.focus()
   },
   "add-channel": openAddDialog,
+  "reorder-toggle": () => setReorderMode(true),
+  "reorder-cancel": () => location.reload(),
+  "reorder-up": (el) => moveReorderRow(el, -1),
+  "reorder-down": (el) => moveReorderRow(el, 1),
   // The demo page is welcomed like a first page built from the home page; the link then navigates
   "open-demo": () => flagEdited("first"),
   "welcome-add": (el) => {
@@ -591,10 +777,15 @@ on("click", (event) => {
       unfold(details)
       // Choosing a folder leaves the drawer (phones) like choosing a channel does; the caret (a synthetic click) keeps it
       if (event.isTrusted) {
-        document.body.classList.remove("menu-open")
+        setMenu(false)
       }
       return
     }
+  }
+  // Close before the action: settings opens a dialog and must keep its own focus.
+  const leavingDrawer = event.target.closest('.yourss-sidebar a, .yourss-sidebar [data-action="settings"]')
+  if (leavingDrawer && document.body.classList.contains("menu-open")) {
+    setMenu(false, { focus: false })
   }
   const trigger = event.target.closest("[data-action]")
   if (trigger) {
@@ -604,10 +795,6 @@ on("click", (event) => {
   const card = videoOf(event.target)
   if (card && !event.target.closest("[data-action], a, button")) {
     focusVideo(card, false)
-  }
-  // Leaving the drawer by a link or by the settings entry closes it (phones).
-  if (event.target.closest('.yourss-sidebar a, .yourss-sidebar [data-action="settings"]')) {
-    document.body.classList.remove("menu-open")
   }
 })
 
@@ -629,10 +816,30 @@ on("submit", (event) => {
   }
 })
 
+on("submit", (event) => {
+  const form = event.target
+  if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-submit-once")) return
+  const button = form.querySelector('button[type="submit"]')
+  if (!button) return
+  button.disabled = true
+  button.setAttribute("aria-busy", "true")
+})
+
+// WHY: Back/bfcache restores the disabled button without a fresh navigation; clear it so the row works.
+window.addEventListener("pageshow", () => {
+  $$("[data-submit-once] button[disabled][aria-busy='true']").forEach((button) => {
+    button.disabled = false
+    button.removeAttribute("aria-busy")
+  })
+})
+
 on("keydown", (event) => {
   const typing = event.target.matches("input, textarea, [contenteditable]")
   if (event.key === "Escape") {
-    document.body.classList.remove("menu-open")
+    if (document.body.classList.contains("menu-open")) {
+      setMenu(false)
+      return
+    }
     if (listenNav(false)) {
       return
     }
@@ -747,7 +954,9 @@ window.addEventListener("scroll", () => $("#scroll-to-top").classList.toggle("vi
   passive: true,
 })
 applySettings()
+setMenu(false, { focus: false })
 initEditablePage()
+initReorder()
 captureFeed()
 syncFolderFromUrl()
 syncChannelFromUrl()

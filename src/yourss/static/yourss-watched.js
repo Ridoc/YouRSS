@@ -57,14 +57,31 @@ async function syncWatched(add, remove) {
   }
 }
 
+function setImportStatus(message) {
+  const status = $("#yourss-import-status")
+  if (status) status.textContent = message
+}
+
 export async function importWatched() {
   if (!serverWatched) return
-  const response = await watchedRequest("/api/watched/import", { watched: readLocalWatched() })
-  if (!response.ok) return
-  const data = await response.json()
-  Object.keys(serverWatched).forEach((id) => delete serverWatched[id])
-  Object.assign(serverWatched, data)
-  writeWatched({ ...data })
+  setImportStatus("Importing...")
+  try {
+    const response = await watchedRequest("/api/watched/import", { watched: readLocalWatched() })
+    if (!response.ok) {
+      setImportStatus("Could not import, try again.")
+      return
+    }
+    const data = await response.json()
+    Object.keys(serverWatched).forEach((id) => delete serverWatched[id])
+    Object.assign(serverWatched, data)
+    writeWatched({ ...data })
+    const count = Object.keys(data).length
+    const counter = $("#yourss-watched-count")
+    if (counter) counter.textContent = String(count)
+    setImportStatus(`Imported ${count} watched video${count === 1 ? "" : "s"}.`)
+  } catch {
+    setImportStatus("Could not import, try again.")
+  }
 }
 
 export function setWatched(ids, watched = true) {

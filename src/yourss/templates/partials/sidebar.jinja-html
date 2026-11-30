@@ -23,9 +23,9 @@
     {# A user (docs/specs/pages-users.md): a tree of its pages, one open at a time, its row is its Home #}
     {% set user_path = "/u/" ~ (user_name|urlencode) %}
     <div class="yourss-section yourss-folder-steps">
-      <span class="yourss-label">Folders</span>
-      <button type="button" class="yourss-icon-btn is-small yourss-row-btn" data-action="folder-step" data-step="-1" title="Previous folder (Shift+←)" aria-label="Previous folder"><svg class="is-flipped"><use href="#i-chevron" /></svg></button>
-      <button type="button" class="yourss-icon-btn is-small yourss-row-btn" data-action="folder-step" data-step="1" title="Next folder (Shift+→)" aria-label="Next folder"><svg><use href="#i-chevron" /></svg></button>
+      <span class="yourss-label">Pages</span>
+      <button type="button" class="yourss-icon-btn is-small yourss-row-btn" data-action="folder-step" data-step="-1" title="Previous page (Shift+←)" aria-label="Previous page"><svg class="is-flipped"><use href="#i-chevron" /></svg></button>
+      <button type="button" class="yourss-icon-btn is-small yourss-row-btn" data-action="folder-step" data-step="1" title="Next page (Shift+→)" aria-label="Next page"><svg><use href="#i-chevron" /></svg></button>
     </div>
     {% for item in folders %}
     {% set address = user_path ~ "/" ~ (item.name|urlencode) %}
@@ -37,7 +37,7 @@
         <svg class="yourss-folder-icon is-closed"><use href="#i-folder" /></svg><svg class="yourss-folder-icon is-open"><use href="#i-folder-open" /></svg>
         <span class="yourss-label">{{ item.name }}</span>
         <span class="yourss-badge yourss-count" data-watched-feature data-folder-count="{{ item.name }}" hidden></span>
-        <button type="button" class="yourss-icon-btn is-small yourss-row-btn" data-watched-feature data-action="mark-feed-watched" title="Mark every video of this folder as watched"><svg><use href="#i-check-all" /></svg></button>
+        <button type="button" class="yourss-icon-btn is-small yourss-row-btn" data-watched-feature data-action="mark-feed-watched" title="Mark every video of this page as watched"><svg><use href="#i-check-all" /></svg></button>
       </summary>
       <ul id="yourss-folder-list-{{ item.name }}" class="yourss-channels" data-folder-list="{{ item.name }}">
         {% if current %}

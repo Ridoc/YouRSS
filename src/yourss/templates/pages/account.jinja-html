@@ -7,15 +7,55 @@
       <h1 id="yourss-account-title">{{ account.username }}</h1>
       <p class="yourss-muted">{{ account.email or "No email address yet" }}</p>
     </div>
-    <a class="yourss-btn" href="/u/{{ account.username }}">All folders</a>
+    <a class="yourss-btn" href="/u/{{ account.username }}">All pages</a>
   </header>
+
+  <div id="yourss-save-notice" class="yourss-notice" role="status" aria-live="polite">{% if notice %}{{ notice }}{% endif %}</div>
 
   {% if account.role == "admin" %}
   <p><a class="yourss-btn" href="/admin/users">Manage users</a> <a class="yourss-btn" href="/admin/status">Warm-up status</a></p>
   {% endif %}
 
+  <section class="yourss-card" aria-labelledby="yourss-pages-title">
+    <div class="yourss-card-head">
+      <h2 id="yourss-pages-title">Your pages</h2>
+      <span class="yourss-muted">{{ pages|length }} / {{ max_pages }}</span>
+    </div>
+    {% if pages %}
+    <ul class="yourss-list yourss-account-pages">
+      {% for page in pages %}
+      <li>
+        <a class="yourss-account-page-link" href="/u/{{ account.username }}/{{ page.name|urlencode }}">{{ page.name }}</a>
+        <span class="yourss-muted yourss-account-meta">
+          {% if page.subscription_count %}{{ page.subscription_count }} followed{% else %}No subscriptions yet{% endif %}
+          {% if page.publish %}<span class="yourss-badge">Public</span> <a href="/p/{{ page.publish }}">/p/{{ page.publish }}</a>{% endif %}
+          {% if not page.warmup %}<span>refreshed on visit</span>{% endif %}
+        </span>
+        <a class="yourss-muted yourss-manage-link" href="/account/pages/{{ page.name|urlencode }}" aria-label="Manage {{ page.name }}">Manage</a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="yourss-empty">No pages yet. Create one to collect channels.</p>
+    {% endif %}
+    <details class="yourss-create-page">
+      <summary class="yourss-btn">New page</summary>
+      <form method="post" action="/account/pages" class="yourss-inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <label for="yourss-new-page">Name</label>
+        <input id="yourss-new-page" name="name" required placeholder="Homepage" />
+        <label for="yourss-new-publish">Public link (optional)</label>
+        <input id="yourss-new-publish" name="publish" placeholder="home" aria-describedby="yourss-new-publish-hint" />
+        <p id="yourss-new-publish-hint" class="yourss-muted">Anyone with the link can read it.</p>
+        <label class="yourss-check"><input type="checkbox" name="warmup" checked /> Keep this page updated automatically</label>
+        <p class="yourss-muted">When off, the page refreshes when someone opens it.</p>
+        <button class="yourss-btn" type="submit">Create page</button>
+      </form>
+    </details>
+  </section>
+
   <section class="yourss-card" aria-labelledby="yourss-profile-title">
-    <h2 id="yourss-profile-title">Profile</h2>
+    <h2 id="yourss-profile-title" tabindex="-1"{% if notice %} aria-describedby="yourss-save-notice"{% endif %}>Profile</h2>
     <form method="post" action="/account">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
       <label for="yourss-username">Username</label>
@@ -27,40 +67,12 @@
     </form>
   </section>
 
-  <section class="yourss-card" aria-labelledby="yourss-pages-title">
-    <div class="yourss-card-head">
-      <h2 id="yourss-pages-title">Your pages</h2>
-      <span class="yourss-muted">{{ pages|length }} / {{ max_pages }}</span>
-    </div>
-    {% if pages %}
-    <ul class="yourss-list">
-      {% for page in pages %}
-      <li>
-        <a href="/account/pages/{{ page.name }}">{{ page.name }}</a>
-        {% if page.publish %}<span class="yourss-muted">also /p/{{ page.publish }}</span>{% endif %}
-        {% if not page.warmup %}<span class="yourss-muted">refreshed on visit</span>{% endif %}
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}
-    <p class="yourss-empty">No pages yet. Create one to collect channels.</p>
-    {% endif %}
-    <form method="post" action="/account/pages" class="yourss-inline-form">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-      <label for="yourss-new-page">New page</label>
-      <input id="yourss-new-page" name="name" required placeholder="Homepage" />
-      <label for="yourss-new-publish">Public name (optional)</label>
-      <input id="yourss-new-publish" name="publish" placeholder="home" />
-      <label class="yourss-check"><input type="checkbox" name="warmup" checked /> Refresh in background</label>
-      <button class="yourss-btn" type="submit">Create page</button>
-    </form>
-  </section>
-
   <section class="yourss-card" aria-labelledby="yourss-watched-title">
     <h2 id="yourss-watched-title">Watched videos</h2>
-    <p>{{ watched_count }} videos are marked watched on this account.</p>
+    <p><span id="yourss-watched-count">{{ watched_count }}</span> videos are marked watched on this account.</p>
     <p class="yourss-muted">Watched state syncs when you are signed in. Anonymous viewing stays in this browser.</p>
     <button type="button" class="yourss-btn" data-action="import-watched">Import this browser's watched list</button>
+    <p id="yourss-import-status" class="yourss-muted" role="status" aria-live="polite"></p>
   </section>
 
   <section class="yourss-card" aria-labelledby="yourss-security-title">

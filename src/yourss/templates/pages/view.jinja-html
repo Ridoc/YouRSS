@@ -14,8 +14,9 @@
   <div data-folder-page="{{ folder.name }}">{% include "partials/videos-container.jinja-html" %}</div>
   {% elif folders is defined %}
   <div class="yourss-empty">
-    <strong>Choose a folder</strong>
-    <span>Open a folder of the sidebar to read the latest videos of its channels.</span>
+    <strong>Choose a page</strong>
+    <span>Open a page in the sidebar to read the latest videos of its channels.</span>
+    <button type="button" class="yourss-btn yourss-empty-action yourss-menu-only" data-action="menu">Choose a page</button>
   </div>
   {% else %}
   {% include "partials/videos-container.jinja-html" %}

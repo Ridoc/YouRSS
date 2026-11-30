@@ -40,7 +40,9 @@ async def test_page_crud_and_caps(db: "Database", seed_user: SeedUser) -> None:
     settings = AppSettings(max_pages_per_user=1, max_page_subscriptions=2)
     page = await create_page(db, settings, user_id, name())
     assert (await get_page(db, user_id, str(page["name"]))) is not None
-    assert [row["name"] for row in await list_pages(db, user_id)] == [page["name"]]
+    listed = await list_pages(db, user_id)
+    assert [row["name"] for row in listed] == [page["name"]]
+    assert listed[0]["subscription_count"] == 0
     with raises(LimitError):
         await create_page(db, settings, user_id, name())
     await delete_page(db, user_id, str(page["name"]))
@@ -68,6 +70,7 @@ async def test_subscription_order_duplicate_and_delete(db: "Database", seed_user
     first = await add_subscription(db, AppSettings(), page_id, "UC" + "a" * 22)
     second = await add_subscription(db, AppSettings(), page_id, "PL" + "b" * 22)
     assert [row["id"] for row in await list_subscriptions(db, page_id)] == [first["id"], second["id"]]
+    assert (await list_pages(db, user_id))[0]["subscription_count"] == 2
     with raises(DuplicateError):
         await add_subscription(db, AppSettings(), page_id, "UC" + "a" * 22)
     await reorder_subscriptions(db, page_id, [int(second["id"]), int(first["id"])])

@@ -6,10 +6,10 @@
 {%- endif %}
 {%- endmacro %}
 
-{% macro state_marker(entry) -%}
+{% macro state_marker(entry, announce=True) -%}
 {% if entry.stale -%}
-<span class="yourss-state is-stale" title="Cached copy, {{ entry.age|age_text }} old: Youtube could not be reached"><svg><use href="#i-clock" /></svg></span>
+<span class="yourss-state is-stale" {% if announce %}role="img" aria-label="Cached copy, {{ entry.age|age_text }} old: YouTube could not be reached"{% else %}aria-hidden="true"{% endif %} title="Cached copy, {{ entry.age|age_text }} old: Youtube could not be reached"><svg><use href="#i-clock" /></svg></span>
 {%- elif entry.failed -%}
-<span class="yourss-state is-failed" title="{{ entry.reason }}"><svg><use href="#i-warning" /></svg></span>
+<span class="yourss-state is-failed" {% if announce %}role="img" aria-label="Feed issue: {{ entry.reason or 'Could not be loaded' }}"{% else %}aria-hidden="true"{% endif %} title="{{ entry.reason }}"><svg><use href="#i-warning" /></svg></span>
 {%- endif %}
 {%- endmacro %}
